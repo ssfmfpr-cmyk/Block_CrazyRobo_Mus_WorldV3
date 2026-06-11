@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Minecraft Ultimate Edition</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #5c94fc; user-select: none; touch-action: none; font-family: 'Courier New', monospace; }
+        canvas { display: block; }
+        
+        /* MOBİL BUTONLAR */
+        .btn {
+            position: absolute; width: 65px; height: 65px;
+            background: rgba(0, 0, 0, 0.6); border: 3px solid #ffffff; border-radius: 12px;
+            color: white; font-weight: bold; font-size: 26px;
+            display: flex; align-items: center; justify-content: center; z-index: 10;
+        }
+        #btnIleri { bottom: 160px; left: 40px; }
+        #btnGeri { bottom: 45px; left: 40px; }
+        #btnZiplama { bottom: 45px; right: 40px; background: rgba(80, 150, 80, 0.7); }
+
+        #modButon {
+            position: absolute; top: 15px; right: 15px; padding: 12px 24px;
+            background: #22c55e; color: white; font-weight: bold; border: 3px solid white;
+            border-radius: 8px; z-index: 10; font-size: 16px; box-shadow: 0 4px 10px rgba(0,0,0,0.4);
+        }
+
+        /* ENVANTER BARI */
+        #envanterBar {
+            position: absolute; bottom: 15px; left: 50%; transform: translateX(-50%);
+            display: flex; background: rgba(20, 20, 20, 0.9); padding: 6px;
+            border: 4px solid #555; border-radius: 8px; z-index: 10;
+            overflow-x: auto; max-width: 85vw;
+        }
+        .slot {
+            width: 44px; height: 44px; margin: 0 3px; flex-shrink: 0;
+            border: 3px solid #333; display: flex; align-items: center; justify-content: center;
+            color: white; font-size: 9px; text-align: center; font-weight: bold;
+            border-radius: 5px; text-shadow: 1px 1px 1px black;
+        }
+        .slot.secili { border-color: #ffff00; background: rgba(255,255,255,0.3); box-shadow: 0 0 10px #ffff00; }
+        
+        #s0 { background: #5b8731; } /* Çimen */
+        #s1 { background: #866043; } /* Toprak */
+        #s2 { background: #737373; } /* Taş */
+        #s3 { background: #e2c699; } /* Kum */
+        #s4 { background: #a07a50; } /* Odun */
+        #s5 { background: #2d5a27; } /* Yaprak */
+        #s6 { background: #b24131; } /* Tuğla */
+        #s7 { background: #a5f3fc; color: #000; } /* Cam */
+        #s8 { background: #475569; border-style: dotted; } /* Ray */
+
+        #bilgi {
+            position: absolute; top: 15px; left: 15px;
+            color: white; font-size: 12px; background: rgba(0,0,0,0.7);
+            padding: 10px; border-radius: 6px; pointer-events: none; z-index: 10;
+            line-height: 1.5; border: 1px solid #444;
+        }
+        #crosshair {
+            position: absolute; top: 50%; left: 50%;
+            width: 20px; height: 20px; transform: translate(-50%, -50%);
+            color: white; font-size: 24px; font-weight: light; pointer-events: none; z-index: 9;
+            opacity: 0.7;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="crosshair">+</div>
+    <div id="bilgi">MOD: <span id="aktifModTxt" style="color:#22c55e;">BLOK KOY</span><br>KIRMAK İÇİN SAĞ ÜSTE BAS<br>BLOK DEĞİŞTİRMEK İÇİN ALTTAN SEÇ</div>
+    
+    <button id="modButon" onclick="modDegistir()">MOD: KOY</button>
+
+    <div id="btnIleri" class="btn">▲</div>
+    <div id="btnGeri" class="btn">▼</div>
+    <div id="btnZiplama" class="btn">🚀</div>
+
+    <div id="envanterBar">
+        <div id="s0" class="slot secili" onclick="secBlok(0)">Çimen</div>
+        <div id="s1" class="slot" onclick="secBlok(1)">Toprak</div>
+        <div id="s2" class="slot" onclick="secBlok(2)">Taş</div>
+        <div id="s3" class="slot" onclick="secBlok(3)">Kum</div>
+        <div id="s4" class="slot" onclick="secBlok(4)">Odun</div>
+        <div id="s5" class="slot" onclick="secBlok(5)">Yaprak</div>
+        <div id="s6" class="slot" onclick="secBlok(6)">Tuğla</div>
+        <div id="s7" class="slot" onclick="secBlok(7)">Cam</div>
+        <div id="s8" class="slot" onclick="secBlok(8)">Ray</div>
+    </div>
+
+    <script>
+        // SENTEZLEYİCİ SES MOTORU (Dışarıdan dosya yüklemeden ses çıkarma)
+        const sesCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function sesCal(frekans, tip, sure) {
+            try {
+                let osc = sesCtx.createOscillator();
+                let gain = sesCtx.createGain();
+                osc.type = tip;
+                osc.frequency.setValueAtTime(frekans, sesCtx.currentTime);
+                gain.gain.setValueAtTime(0.1, sesCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, sesCtx.currentTime + sure);
+                osc.connect(gain);
+                gain.connect(sesCtx.destination);
+                osc.start();
+                osc.stop(sesCtx.currentTime + sure);
+            } catch(e){}
+        }
+
+        // THREE.JS APARATLARI
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x5c94fc);
+        scene.fog = new THREE.FogExp2(0x5c94fc, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 500);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        document.body.appendChild(renderer.domElement);
+
+        // AYDINLATMA SİSTEMİ
+        const ambLight = new THREE.AmbientLight(0xffffff, 0.85);
+        scene.add(ambLight);
+        const dLight = new THREE.DirectionalLight(0xffffff, 0.45);
+        dLight.position.set(40, 80, 40);
+        scene.add(dLight);
+
+        // OYUNCU FİZİKLERİ
+        camera.position.set(0, 4, 0);
+        let velocityY = 0;
+        let isGrounded = false;
+        const gravity = -0.012;
+        const jumpStrength = 0.24;
+        let adimSayaci = 0;
+
+        // KÜP GEOMETRİSİ VE MATERYAL ARŞİVİ
+        const bGeo = new THREE.BoxGeometry(1, 1, 1);
+        const mCimenUst = new THREE.MeshLambertMaterial({ color: 0x5b8731 });
+        const mToprak = new THREE.MeshLambertMaterial({ color: 0x866043 });
+        const mTas = new THREE.MeshLambertMaterial({ color: 0x737373 });
+        const mKum = new THREE.MeshLambertMaterial({ color: 0xe2c699 });
+        const mOdun = new THREE.MeshLambertMaterial({ color: 0xa07a50 });
+        const mYaprak = new THREE.MeshLambertMaterial({ color: 0x2d5a27, transparent: true, opacity: 0.95 });
+        const mTugla = new THREE.MeshLambertMaterial({ color: 0xb24131 });
+        const mCam = new THREE.MeshLambertMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.6 });
+        const mRay = new THREE.MeshLambertMaterial({ color: 0x475569 });
+
+        const cimenSeti = [mToprak, mToprak, mCimenUst, mToprak, mToprak, mToprak];
+        const matMatris = [cimenSeti, mToprak, mTas, mKum, mOdun, mYaprak, mTugla, mCam, mRay];
+        
+        let seciliBlok = 0;
+        let mod = "KOY";
+
+        function secBlok(id) {
+            for(let i=0; i<9; i++) document.getElementById('s'+i).classList.remove('secili');
+            document.getElementById('s'+id).classList.add('secili');
+            seciliBlok = id;
+            sesCal(400, 'sine', 0.05);
+        }
+
+        function modDegistir() {
+            if(mod === "KOY") {
+                mod = "KIR";
+                document.getElementById('modButon').innerText = "MOD: KIR";
+                document.getElementById('modButon').style.background = "#ef4444";
+                document.getElementById('aktifModTxt').innerText = "BLOK KIRMA";
+                document.getElementById('aktifModTxt').style.color = "#ef4444";
+            } else {
+                mod = "KOY";
+                document.getElementById('modButon').innerText = "MOD: KOY";
+                document.getElementById('modButon').style.background = "#22c55e";
+                document.getElementById('aktifModTxt').innerText = "BLOK KOY";
+                document.getElementById('aktifModTxt').style.color = "#22c55e";
+            }
+            sesCal(600, 'square', 0.08);
+        }
+
+        // KÜP YERLEŞTİRİCİ
+        const dunyaKupteri = [];
+        function blokYarat(x, y, z, mat) {
+            const mesh = new THREE.Mesh(bGeo, mat);
+            mesh.position.set(Math.floor(x), Math.floor(y), Math.floor(z));
+            
+            // Kara çizgiler
+            const edg = new THREE.EdgesGeometry(bGeo);
+            const line = new THREE.LineSegments(edg, new THREE.LineBasicMaterial({ color: 0x111111, linewidth: 1 }));
+            mesh.add(line);
+            
+            scene.add(mesh);
+            dunyaKupteri.push(mesh);
+            return mesh;
+        }
+
+        // GELİŞMİŞ PRO HARİTA ÜRETİCİ
+        function haritayiInsaEt() {
+            const cap = 16;
+            for(let x = -cap; x <= cap; x++) {
+                for(let z = -cap; z <= cap; z++) {
+                    
+                    // Eğlenceli tepe hesaplaması
+                    let yMax = 0;
+                    let secilenMat = cimenSeti;
+
+                    const uzaklik = Math.sqrt(x*x + z*z);
+                    if(uzaklik > 8) {
+                        yMax = Math.floor(Math.sin(x*0.4) * 1.5) + 1;
+                        if(yMax < 0) yMax = 0;
+                    }
+
+                    // Sahil Şeridi
+                    if(uzaklik > 12) {
+                        secilenMat = mKum;
+                    }
+
+                    // Tabanı döşe
+                    for(let y = 0; y <= yMax; y++) {
+                        let m = (y === yMax) ? secilenMat : mToprak;
+                        // Derinlerde taş katmanı olsun
+                        if(y < yMax - 1) m = mTas;
+                        blokYarat(x, y, z, m);
+                    }
+
+                    // Rastgele Taş Dağ Oluşumu
+                    if(Math.random() < 0.015 && uzaklik > 6) {
+                        blokYarat(x, yMax+1, z, mTas);
+                        blokYarat(x, yMax+2, z, mTas);
+                        if(Math.random() < 0.5) blokYarat(x, yMax+3, z, mTas);
+                    }
+
+                    // Ağaç Kondurma Sıklığı
+                    if(Math.random() < 0.025 && secilenMat === cimenSeti && Math.abs(x) > 2) {
+                        agacDike(x, yMax+1, z);
+                    }
+                }
+            }
+        }
+
+        function agacDike(ax, ay, az) {
+            blokYarat(ax, ay, az, mOdun);
+            blokYarat(ax, ay+1, az, mOdun);
+            blokYarat(ax, ay+2, az, mOdun);
+            // Yaprak Kümesi
+            for(let ox = -1; ox <= 1; ox++) {
+                for(let oz = -1; oz <= 1; oz++) {
+                    blokYarat(ax+ox, ay+2, az+oz, mYaprak);
+                }
+            }
+            blokYarat(ax, ay+3, az, mYaprak);
+        }
+
+        haritayiInsaEt();
+
+        // MOBİL PARMAK KONTROLÜ
+        let bX = 0, bY = 0;
+        let h_bX = 0, h_bY = 0;
+        let tStartX = 0, tStartY = 0;
+        let tId = null;
+        let tMoved = false;
+
+        const ray = new THREE.Raycaster();
+        const mPos = new THREE.Vector2();
+
+        window.addEventListener('touchstart', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.clientX > 120 && t.clientY < window.innerHeight - 100 && tId === null) {
+                    tId = t.identifier;
+                    tStartX = t.clientX;
+                    tStartY = t.clientY;
+                    tMoved = false;
+                }
+            }
+        });
+
+        window.addEventListener('touchmove', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if(t.identifier === tId) {
+                    let dX = t.clientX - tStartX;
+                    let dY = t.clientY - tStartY;
+                    
+                    if(Math.abs(dX) > 6 || Math.abs(dY) > 6) tMoved = true;
+
+                    h_bX -= dX * 0.005;
+                    h_bY -= dY * 0.005;
+                    h_bY = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, h_bY));
+                    
+                    tStartX = t.clientX;
+                    tStartY = t.clientY;
+                }
+            }
+        });
+
+        window.addEventListener('touchend', (e) => {
+            for(let i=0; i<e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if(t.identifier === tId) {
+                    tId = null;
+                    
+                    if(!tMoved) {
+                        mPos.x = (t.clientX / window.innerWidth) * 2 - 1;
+                        mPos.y = -(t.clientY / window.innerHeight) * 2 + 1;
+                        
+                        ray.setFromCamera(mPos, camera);
+                        const hits = ray.intersectObjects(dunyaKupteri);
+                        
+                        if(hits.length > 0) {
+                            const hit = hits[0];
+                            
+                            if(mod === "KIR") {
+                                if(hit.object.position.y > 0) {
+                                    sesCal(150, 'triangle', 0.1); // Kırma Sesi
+                                    scene.remove(hit.object);
+                                    const idx = dunyaKupteri.indexOf(hit.object);
+                                    if (idx > -1) dunyaKupteri.splice(idx, 1);
+                                }
+                            } else {
+                                sesCal(280, 'sine', 0.06); // Koyma Sesi
+                                const p = hit.object.position;
+                                const n = hit.face.normal;
+                                blokYarat(p.x + n.x, p.y + n.y, p.z + n.z, matMatris[seciliBlok]);
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // HAREKET MOTORU
+        let fwd = false, bwd = false;
+        const speed = 0.095;
+
+        document.getElementById('btnIleri').addEventListener('touchstart', () => fwd = true);
+        document.getElementById('btnIleri').addEventListener('touchend', () => fwd = false);
+        document.getElementById('btnGeri').addEventListener('touchstart', () => bwd = true);
+        document.getElementById('btnGeri').addEventListener('touchend', () => bwd = false);
+        
+        document.getElementById('btnZiplama').addEventListener('touchstart', () => {
+            if(isGrounded) {
+                velocityY = jumpStrength;
+                isGrounded = false;
+                sesCal(350, 'sine', 0.08);
+            }
+        });
+
+        // ANA MOTOR DÖNGÜSÜ
+        function animate() {
+            requestAnimationFrame(animate);
+
+            bX += (h_bX - bX) * 0.22;
+            bY += (h_bY - bY) * 0.22;
+            camera.rotation.y = bX;
+            camera.rotation.x = bY;
+
+            const dir = new THREE.Vector3();
+            camera.getWorldDirection(dir);
+            dir.y = 0;
+            dir.normalize();
+
+            let yürüdüMü = false;
+            if (fwd) { camera.position.x += dir.x * speed; camera.position.z += dir.z * speed; yürüdüMü = true; }
+            if (bwd) { camera.position.x -= dir.x * speed; camera.position.z -= dir.z * speed; yürüdüMü = true; }
+
+            // GERÇEKÇİ KAMERA SALLANTISI (Kafa Hareketi)
+            if(yürüdüMü && isGrounded) {
+                adimSayaci += 0.2;
+                camera.position.y += Math.sin(adimSayaci) * 0.02; // Hafif kafa sallantısı
+            }
+
+            // FİZİK VE YERÇEKİMİ
+            velocityY += gravity;
+            camera.position.y += velocityY;
+
+            let groundY = 1.7; 
+            for(let i=0; i<dunyaKupteri.length; i++) {
+                const b = dunyaKupteri[i];
+                if(Math.abs(camera.position.x - b.position.x) < 0.55 && Math.abs(camera.position.z - b.position.z) < 0.55) {
+                    if(camera.position.y >= b.position.y + 1.7) {
+                        let dynG = b.position.y + 1.7;
+                        if(dynG > groundY) groundY = dynG;
+                    }
+                }
+            }
+
+            if(camera.position.y <= groundY) {
+                camera.position.y = groundY;
+                velocityY = 0;
+                isGrounded = true;
+            }
+
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
+
